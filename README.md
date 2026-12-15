@@ -7,7 +7,7 @@ A free PDF editor and creator that runs entirely in your browser. No account, no
 - **Open** any PDF (or images, which become PDF pages). Drag and drop works too.
 - **Create** a blank PDF (Letter, A4, Legal, Tabloid, A5; portrait or landscape).
 - **Edit text**: click a line of existing text and retype it (it covers the old line and writes the new one in a matching size).
-- **Add text** with font, size, bold and color.
+- **Add text** with size, bold, color and 13 fonts: Helvetica, Times, Courier, Roboto, Open Sans, Lato, Montserrat, Oswald, Merriweather, Lora, Playfair Display, Roboto Mono and Dancing Script.
 - **Mark up**: highlight, whiteout, freehand draw, rectangle, ellipse, line, arrow, check mark, cross.
 - **Images**: place any picture on a page, then move or resize it.
 - **Sign**: draw or type a signature; the last few are remembered in your browser.
@@ -30,12 +30,20 @@ npx http-server .
 python3 -m http.server
 ```
 
-Opening `index.html` straight from disk (`file://`) mostly works too, but some browsers block the PDF worker that way, so a local server is better. It can also be hosted for free on GitHub Pages (Settings → Pages → deploy from the main branch).
+Opening `index.html` straight from disk (`file://`) mostly works too, but some browsers block the PDF worker that way, so a local server is better. ## Free hosting with a shareable link (GitHub Pages)
+
+This repo is ready for GitHub Pages, so anyone with the link can use the editor and save their PDFs:
+
+1. Merge this branch into `main`.
+2. In the repo go to **Settings → Pages**.
+3. Under **Build and deployment**, set Source to **Deploy from a branch**, pick **main** and **/ (root)**, and press **Save**.
+
+After a minute or two the editor is live at https://brodybeckard-frog.github.io/I-FUCKING-HATE-ADOBE/
 
 ## Limits
 
 - "Edit text" replaces a line visually (white box plus new text in a standard font: Helvetica, Times or Courier); it doesn't rewrite the original font's glyphs.
-- Added text uses the standard PDF fonts, which cover Western European characters; others are saved as `?`.
+- Text in Helvetica, Times or Courier covers Western European characters only; others are saved as `?`. The other fonts cover more languages.
 - Password-protected PDFs can't be opened.
 
 ## Built with
@@ -43,4 +51,7 @@ Opening `index.html` straight from disk (`file://`) mostly works too, but some b
 - [PDF.js](https://mozilla.github.io/pdf.js/) 3.11.174 (Apache-2.0) for rendering and text search
 - [pdf-lib](https://pdf-lib.js.org/) 1.17.1 (MIT) for writing PDFs
 
-Both are vendored in `vendor/` with their licenses.
+- [@pdf-lib/fontkit](https://github.com/Hopding/fontkit) 1.1.1 (MIT) for embedding the extra fonts
+- Fonts from Google Fonts (Apache-2.0 / SIL OFL 1.1), see `vendor/fonts/README.md`
+
+All are vendored in `vendor/`.

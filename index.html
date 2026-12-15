@@ -84,6 +84,7 @@ dialog{border:0;border-radius:14px;background:var(--bg);color:var(--ink);padding
 dialog::backdrop{background:#0008}
 dialog h2{margin:0 0 12px;font-size:22px;font-weight:800;line-height:1.1}
 dialog p{margin:6px 0;color:var(--mute)}
+dialog a{color:var(--blue);font-weight:600;overflow-wrap:anywhere}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
 .row label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}
 .row select,.row input[type=number],.row input[type=text]{height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 8px;font-size:16px;color:var(--ink)}
@@ -127,6 +128,7 @@ dialog p{margin:6px 0;color:var(--mute)}
  <input id="fname" aria-label="File name" value="Sample.pdf" spellcheck="false">
  <div class="sp"></div>
  <div class="find"><input id="q" type="search" placeholder="Find text" aria-label="Find text"><span id="findN"></span><button id="fPrev" title="Previous match" aria-label="Previous match"></button><button id="fNext" title="Next match" aria-label="Next match"></button></div>
+ <button id="bUndo" title="Undo (Ctrl+Z)"></button><button id="bRedo" title="Redo (Ctrl+Y)"></button>
  <button id="bSave" class="primary" title="Save as PDF (Ctrl+S)"></button>
  <claude-share></claude-share>
 </header>
@@ -185,12 +187,20 @@ dialog p{margin:6px 0;color:var(--mute)}
  <div class="end"><button class="ghost" data-close>Cancel</button></div>
 </dialog>
 
+<dialog id="noDl">
+ <h2>Saving is turned off on this link</h2>
+ <p>This copy is a shared preview, which can't save files. The same editor is free to use, with saving, here:</p>
+ <p><a href="https://brodybeckard-frog.github.io/I-FUCKING-HATE-ADOBE/" target="_blank" rel="noopener">brodybeckard-frog.github.io/I-FUCKING-HATE-ADOBE</a></p>
+ <div class="end"><button class="ghost" data-close>Close</button></div>
+</dialog>
+
 <div id="drop">Drop PDFs or images to open them</div>
 <div id="busy"><span id="busyT">Working…</span></div>
 <div id="toast" role="status"></div>
 
 <script src="vendor/pdf.min.js"></script>
 <script src="vendor/pdf-lib.min.js"></script>
+<script src="vendor/fontkit.umd.min.js"></script>
 <script>
 {
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -232,7 +242,18 @@ del:'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6'
 const ic=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[n]}"/></svg>`;
 const TOOLS=[['select','Select','V'],['edittext','Edit text','E'],['text','Add text','T'],['highlight','Highlight','H'],['whiteout','Whiteout','W'],['pen','Draw','P'],['rect','Rectangle','R'],['ellipse','Ellipse','O'],['line','Line','L'],['arrow','Arrow','A'],['check','Check','K'],['cross','Cross','X'],['image','Image',''],['sign','Sign','S'],['stamp','Stamp','']];
 const FAM={Helvetica:"Arial, Helvetica, 'Liberation Sans', sans-serif",Times:"'Times New Roman', Times, 'Liberation Serif', serif",Courier:"'Courier New', Courier, 'Liberation Mono', monospace"};
-const ASC={Helvetica:.95,Times:.94,Courier:.87},LH=1.2;
+const ASC={Helvetica:.95,Times:.94,Courier:.87},LH=1.2,asc=f=>ASC[f]??.95;
+// extra fonts shipped in vendor/fonts: [id, label, group, fallback]
+const XF=[['Roboto','Roboto','Sans','sans-serif'],['OpenSans','Open Sans','Sans','sans-serif'],['Lato','Lato','Sans','sans-serif'],['Montserrat','Montserrat','Sans','sans-serif'],['Oswald','Oswald','Sans','sans-serif'],['Merriweather','Merriweather','Serif','serif'],['Lora','Lora','Serif','serif'],['PlayfairDisplay','Playfair Display','Serif','serif'],['RobotoMono','Roboto Mono','Mono','monospace'],['DancingScript','Dancing Script','Handwriting','cursive']];
+const FFILE=f=>`vendor/fonts/${f}`;
+{const st=document.createElement('style');st.textContent=XF.map(([id,,,fb])=>{FAM[id]=`'PDF ${id}', ${fb}`;return[400,700].map(w=>`@font-face{font-family:'PDF ${id}';src:url(${FFILE(id)}-${w===700?'Bold':'Regular'}.ttf) format('truetype');font-weight:${w};font-display:swap}`).join('')}).join('');document.head.append(st)}
+const fontReady=new Map();
+function calcAsc(f){mctx0.font=`100px ${FAM[f]}`;const m=mctx0.measureText('Hg');if(m.fontBoundingBoxAscent)ASC[f]=(LH-(m.fontBoundingBoxAscent+m.fontBoundingBoxDescent)/100)/2+m.fontBoundingBoxAscent/100}
+const mctx0=document.createElement('canvas').getContext('2d');
+function loadFont(f){
+ if(!fontReady.has(f))fontReady.set(f,(XF.some(x=>x[0]===f)?Promise.all([400,700].map(w=>document.fonts.load(`${w} 20px 'PDF ${f}'`))):Promise.resolve()).catch(()=>{}).then(()=>{calcAsc(f);return true}));
+ return fontReady.get(f);
+}
 const COL={text:'#14161a',highlight:'#ffd400',whiteout:'#ffffff',pen:'#0a5cff',rect:'#e6261f',ellipse:'#e6261f',line:'#e6261f',arrow:'#e6261f',check:'#0a5cff',cross:'#e6261f',stamp:'#e6261f'};
 const props={size:14,width:2,font:'Helvetica',bold:false,op:1};
 
@@ -241,18 +262,19 @@ $('#bOpen').innerHTML=ic('open')+'<span class="lbl">Open</span>';
 $('#bNew').innerHTML=ic('new')+'<span class="lbl">New</span>';
 $('#bAdd').innerHTML=ic('add')+'<span class="lbl">Combine</span>';
 $('#bSave').innerHTML=ic('save')+'<span>Save PDF</span>';
+$('#bUndo').innerHTML=ic('undo')+'<span class="lbl">Undo</span>';$('#bRedo').innerHTML=ic('redo')+'<span class="lbl">Redo</span>';
 $('#fPrev').innerHTML=ic('up');$('#fNext').innerHTML=ic('down');
 $('#zOut').innerHTML=ic('minus');$('#zIn').innerHTML=ic('plus');$('#tbBtn').innerHTML=ic('grid');
 $('#ribbon').innerHTML=TOOLS.map(([k,l,s])=>`<button data-tool="${k}" title="${l}${s?' ('+s+')':''}">${ic(k)}${l}</button>`).join('')
  +`<div class="sep"></div><div class="props">
  <label>Color<input type="color" id="pColor" value="#14161a"></label>
  <label>Text size<input type="number" id="pSize" min="4" max="200" value="14"></label>
- <label>Font<select id="pFont"><option value="Helvetica">Sans</option><option value="Times">Serif</option><option value="Courier">Mono</option></select></label>
+ <label>Font<select id="pFont"><optgroup label="Standard"><option value="Helvetica">Helvetica</option><option value="Times">Times</option><option value="Courier">Courier</option></optgroup>${['Sans','Serif','Mono','Handwriting'].map(g=>`<optgroup label="${g}">`+XF.filter(x=>x[2]===g).map(x=>`<option value="${x[0]}">${x[1]}</option>`).join('')+'</optgroup>').join('')}</select></label>
  <button id="pBold" title="Bold" aria-pressed="false">B</button>
  <label>Line<input type="number" id="pWidth" min="0.5" max="40" step="0.5" value="2"></label>
  <label>Opacity<select id="pOp"><option value="1">100%</option><option value=".75">75%</option><option value=".5">50%</option><option value=".25">25%</option></select></label>
  </div><div class="sep"></div>
- <button id="bUndo" title="Undo (Ctrl+Z)">${ic('undo')}Undo</button><button id="bRedo" title="Redo (Ctrl+Y)">${ic('redo')}Redo</button><button id="bDel" title="Delete selected (Delete)">${ic('trash')}Delete</button>`;
+ <button id="bDel" title="Delete selected (Delete)">${ic('trash')}Delete</button>`;
 const POPS=[['rotl','Rotate left'],['rotr','Rotate right'],['up','Move up'],['down','Move down'],['plus','Insert blank page after'],['dup','Duplicate page'],['extract','Extract pages to a new PDF'],['del','Delete page']];
 $('#pops').innerHTML=POPS.map(([k,l])=>`<button data-pop="${k}" title="${l}" aria-label="${l}">${ic(k)}</button>`).join('');
 
@@ -263,6 +285,7 @@ function busy(on,m){$('#busy').classList.toggle('on',!!on);if(m)$('#busyT').text
 if(!window.pdfjsLib||!window.PDFLib){$('#pages').innerHTML='<p style="padding:40px">The PDF engine could not load. Reload the page to try again.</p>';throw new Error('libs')}
 pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min.js';
 const {PDFDocument,StandardFonts,rgb,degrees,BlendMode,LineCapStyle}=PDFLib;
+['Helvetica','Times','Courier'].forEach(loadFont);
 
 // ---------- state ----------
 let pages=[],Z=1,tool='select',sel=null,editing=null,pending=null,hist=[],fut=[],uid=1,srcN=0,curId=null,isSample=false;
@@ -318,9 +341,10 @@ const stampSize=a=>a.h*.5;
 // ---------- annotation svg ----------
 function annSvg(a,i){
  const op=a.op??1;let s='';
+ if(a.t==='text'&&!fontReady.has(a.font))loadFont(a.font).then(()=>pages.forEach(p=>{if(p.annots.some(b=>b.font===a.font))drawAnn(p.id)}));
  if(a.t==='text'){
   const b=bbox(a);
-  s=`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="transparent"/><text font-family="${FAM[a.font]}" font-size="${a.size}" font-weight="${a.bold?700:400}" fill="${a.color}" opacity="${op}" style="white-space:pre">`+lines(a).map((l,k)=>`<tspan x="${a.x}" y="${a.y+a.size*(ASC[a.font]+k*LH)}">${esc(l)}</tspan>`).join('')+'</text>';
+  s=`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="transparent"/><text font-family="${FAM[a.font]}" font-size="${a.size}" font-weight="${a.bold?700:400}" fill="${a.color}" opacity="${op}" style="white-space:pre">`+lines(a).map((l,k)=>`<tspan x="${a.x}" y="${a.y+a.size*(asc(a.font)+k*LH)}">${esc(l)}</tspan>`).join('')+'</text>';
  }else if(a.t==='image'){
   s=`<image href="${a.src}" x="${a.x}" y="${a.y}" width="${a.w}" height="${a.h}" preserveAspectRatio="none" opacity="${op}"/>`;
  }else{
@@ -549,7 +573,7 @@ pagesEl.addEventListener('pointerdown',async e=>{
   if(!it){toast(p.src==null?'This page has no original text. Use Add text instead.':'Click right on a line of text to edit it.');return}
   snap();
   p.annots.push({t:'whiteout',x:it.x-1,y:it.y-1,w:it.w+2,h:it.h+2,color:'#ffffff',op:1});
-  const fh=it.size,a={t:'text',x:it.x,y:it.y+fh*.8-fh*ASC[it.font],text:it.str,size:Math.round(fh*10)/10,font:it.font,bold:false,color:'#14161a',op:1};
+  const fh=it.size,a={t:'text',x:it.x,y:it.y+fh*.8-fh*asc(it.font),text:it.str,size:Math.round(fh*10)/10,font:it.font,bold:false,color:'#14161a',op:1};
   p.annots.push(a);openEditor(p,a,'edit');return;
  }
  if(tool==='check'||tool==='cross'){
@@ -607,7 +631,7 @@ function syncProps(a){
 function applyProp(fn){const a=selA();if(a){snap();fn(a);drawAnn(sel.pid)}}
 $('#pColor').addEventListener('change',e=>{const v=e.target.value;if(tool!=='select'&&tool!=='place')COL[tool]=v;const a=selA();if(a){if(a.t!=='image')COL[a.t]=v;applyProp(a=>{if(a.t!=='image')a.color=v})}});
 $('#pSize').addEventListener('change',e=>{const v=Math.max(4,Math.min(200,+e.target.value||14));props.size=v;applyProp(a=>{if(a.t==='text')a.size=v})});
-$('#pFont').addEventListener('change',e=>{props.font=e.target.value;applyProp(a=>{if(a.t==='text')a.font=props.font})});
+$('#pFont').addEventListener('change',e=>{props.font=e.target.value;loadFont(props.font);applyProp(a=>{if(a.t==='text')a.font=props.font})});
 $('#pBold').addEventListener('click',()=>{props.bold=!props.bold;$('#pBold').classList.toggle('on',props.bold);$('#pBold').setAttribute('aria-pressed',props.bold);applyProp(a=>{if(a.t==='text')a.bold=props.bold})});
 $('#pWidth').addEventListener('change',e=>{const v=Math.max(.5,Math.min(40,+e.target.value||2));props.width=v;applyProp(a=>{if(a.width!=null)a.width=v})});
 $('#pOp').addEventListener('change',e=>{props.op=+e.target.value;applyProp(a=>{a.op=props.op})});
@@ -776,7 +800,13 @@ async function build(list){
  else out=await PDFDocument.create();
  out.setProducer('Free PDF Editor');
  const fonts={},imgs=new Map();
- const font=async(f,b)=>fonts[f+b]||(fonts[f+b]=await out.embedFont(StandardFonts[SF[f][b?1:0]]));
+ let fk=false;
+ const font=async(f,b)=>{const k=f+b;if(fonts[k])return fonts[k];
+  if(SF[f])return fonts[k]=await out.embedFont(StandardFonts[SF[f][b?1:0]]);
+  if(!fk){out.registerFontkit(window.fontkit);fk=true}
+  const r=await fetch(`${FFILE(f)}-${b?'Bold':'Regular'}.ttf`);if(!r.ok)throw new Error('Could not load the '+f+' font');
+  return fonts[k]=await out.embedFont(await r.arrayBuffer(),{subset:f!=='Merriweather'})};
+ await Promise.all([...new Set(list.flatMap(p=>p.annots.filter(a=>a.t==='text').map(a=>a.font)))].map(loadFont));
  for(let n=0;n<list.length;n++){
   const p=list[n];let pg;
   if(inPlace)pg=out.getPage(n);
@@ -785,7 +815,7 @@ async function build(list){
   const r=R(p);pg.setRotation(degrees(r));const M=mapper(p);
   for(const a of p.annots){
    const op=a.op??1;
-   if(a.t==='text'){const f=await font(a.font,a.bold);lines(a).forEach((l,k)=>{if(!l)return;const[X,Y]=M(a.x,a.y+a.size*(ASC[a.font]+k*LH));pg.drawText(safe(f,l),{x:X,y:Y,size:a.size,font:f,color:col(a.color),opacity:op,rotate:degrees(r)})});continue}
+   if(a.t==='text'){const f=await font(a.font,a.bold);lines(a).forEach((l,k)=>{if(!l)return;const[X,Y]=M(a.x,a.y+a.size*(asc(a.font)+k*LH));pg.drawText(safe(f,l),{x:X,y:Y,size:a.size,font:f,color:col(a.color),opacity:op,rotate:degrees(r)})});continue}
    if(a.t==='image'){let im=imgs.get(a.src);if(!im){im=a.src.startsWith('data:image/jpeg')?await out.embedJpg(a.src):await out.embedPng(a.src);imgs.set(a.src,im)}const[X,Y]=M(a.x,a.y+a.h);pg.drawImage(im,{x:X,y:Y,width:a.w,height:a.h,rotate:degrees(r),opacity:op});continue}
    const st=style(a);
    for(const pl of polys(a)){
@@ -810,7 +840,7 @@ async function saveBytes(bytes,name){
   catch(e){const c=e&&e.code;if(c==='declined')return;if(c==='rate_limited'){toast('A save is already waiting for you to confirm.');return}if(c==='host_unavailable'){toast('This app can’t save files here. Open it in a browser on a computer to save.',5000);return}console.warn(e)}
  }
  const u=URL.createObjectURL(blob),l=document.createElement('a');l.href=u;l.download=name;document.body.append(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);
- toast(hasHost&&!dl?'Saving isn’t available in this view. Open the editor on claude.ai to save.':'Saved '+name,4000);
+ if(hasHost&&!dl)$('#noDl').showModal();else toast('Saved '+name,4000);
 }
 async function save(){
  if(editing)commitEdit();if(!pages.length)return;
@@ -865,22 +895,9 @@ async function sample(){
  p1.drawRectangle({x:0,y:700,width:612,height:92,color:red});
  p1.drawText('Welcome to your free PDF editor',{x:54,y:738,size:26,font:b,color:rgb(1,1,1)});
  p1.drawText('This is a sample document. Open your own PDF with Open, or drop one anywhere.',{x:54,y:716,size:11,font:f,color:rgb(1,1,1)});
- const tips=[['Edit text','Pick Edit text, then click any line on this page and retype it.'],['Mark it up','Highlight, draw, add shapes, arrows, check marks and stamps.'],['Sign','Draw or type your signature once; it is remembered in this browser.'],['Fill forms','Click into the blue fields on page 2 and type.'],['Pages','Rotate, reorder by dragging thumbnails, delete, insert or combine files.'],['Save','Save PDF writes a real PDF file. Your files never leave your browser.']];
+ const tips=[['Edit text','Pick Edit text, then click any line on this page and retype it.'],['Mark it up','Highlight, draw, add shapes, arrows, check marks and stamps.'],['Sign','Draw or type your signature once; it is remembered in this browser.'],['Fill forms','Open a PDF with fillable fields and type straight into the blue boxes.'],['Pages','Rotate, reorder by dragging thumbnails, delete, insert or combine files.'],['Save','Save PDF writes a real PDF file. Your files never leave your browser.']];
  let y=650;for(const[h,t]of tips){p1.drawCircle({x:62,y:y+4,size:4,color:red});p1.drawText(h,{x:76,y,size:14,font:b,color:ink});p1.drawText(t,{x:76,y:y-18,size:12,font:f,color:mute});y-=56}
  p1.drawText('Shortcuts: V select, E edit text, T add text, H highlight, P draw, Ctrl+Z undo, Ctrl+S save.',{x:54,y:y-10,size:10.5,font:f,color:mute});
- const p2=d.addPage([612,792]),form=d.getForm();
- p2.drawText('Service request form',{x:54,y:720,size:24,font:b,color:ink});
- p2.drawText('Fill this in, tick the box, sign at the bottom, then press Save PDF.',{x:54,y:698,size:12,font:f,color:mute});
- const fld=(label,name,yy,w=360)=>{p2.drawText(label,{x:54,y:yy+6,size:12,font:b,color:ink});const t=form.createTextField(name);t.addToPage(p2,{x:170,y:yy,width:w,height:22,borderWidth:0,backgroundColor:rgb(.96,.97,1)})};
- fld('Full name','name',640);fld('Email','email',600);fld('Phone','phone',560,200);
- p2.drawText('Plan',{x:54,y:526,size:12,font:b,color:ink});
- const dd=form.createDropdown('plan');dd.addOptions(['Basic','Standard','Premium']);dd.select('Standard');dd.addToPage(p2,{x:170,y:520,width:200,height:22});
- p2.drawText('Notes',{x:54,y:486,size:12,font:b,color:ink});
- const nt=form.createTextField('notes');nt.enableMultiline();nt.addToPage(p2,{x:170,y:400,width:360,height:100,borderWidth:0,backgroundColor:rgb(.96,.97,1)});
- const cb=form.createCheckBox('agree');cb.addToPage(p2,{x:54,y:356,width:16,height:16});
- p2.drawText('I agree to the terms of service.',{x:78,y:360,size:12,font:f,color:ink});
- p2.drawLine({start:{x:54,y:250},end:{x:300,y:250},thickness:1,color:ink});p2.drawText('Signature',{x:54,y:234,size:10,font:f,color:mute});
- p2.drawLine({start:{x:340,y:250},end:{x:530,y:250},thickness:1,color:ink});p2.drawText('Date',{x:340,y:234,size:10,font:f,color:mute});
  return d.save();
 }
 (async()=>{
